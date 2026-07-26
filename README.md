@@ -19,6 +19,12 @@ retracted studies.
 Aurelius grew out of a multi-agent research framework and distills its best idea into a
 portable tool server: **screen a topic → draft → fact-check → revise**.
 
+> **Writing the paper yourself, in LaTeX?**
+> [**Aurelius-IDE**](https://github.com/vibhorxpandey/Aurelius-IDE) is the sibling project:
+> a language server that runs these same retraction-aware checks *inline in your editor, as
+> you type*, rather than through a chat client. It uses this package as its optional
+> verification backend. Same checks, different surface.
+
 ---
 
 ## Why this design solves the "API cost" problem
