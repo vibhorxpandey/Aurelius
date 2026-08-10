@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import re
 import xml.etree.ElementTree as ET
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 import httpx
 
@@ -413,13 +413,25 @@ def to_bibtex(work: Dict[str, Any]) -> str:
 # --------------------------------------------------------------------------- #
 # Public API
 # --------------------------------------------------------------------------- #
-def verify_citation(citation: str, max_results: int = 5) -> Dict[str, Any]:
+def verify_citation(
+    citation: str,
+    max_results: int = 5,
+    on_step: Optional[Callable[[str, str], None]] = None,
+) -> Dict[str, Any]:
     """Verify an academic citation and return a rich, actionable verdict.
 
     Precision order: DOI direct lookup -> title search (OpenAlex, Crossref, arXiv,
     Semantic Scholar) -> web fallback. A title match is corroborated against the cited
     first-author surname and year, so a same-titled paper by different authors is flagged
     'unverified', not passed. Retraction is surfaced via a top-level `is_retracted`.
+
+    ``on_step``, if given, is called ``on_step(source, status)`` immediately before and
+    after each index is queried — ``status`` is one of ``"checking"``, ``"hit"``,
+    ``"miss"``. It exists so a caller (e.g. an editor) can show real per-source progress
+    instead of a single opaque wait; a step that never runs (because an earlier one
+    already matched) is simply never reported, which is the true shape of the cascade —
+    not a synthetic "skipped" event. Exceptions from ``on_step`` propagate: a caller that
+    wires this up is expected to make its own callback safe.
 
     Returns keys: ok, citation, verdict ('verified'|'retracted'|'unverified'|'not_found'),
     matched_work|None, is_retracted, confidence ('high'|'medium'|'low'), match_score,
@@ -432,6 +444,10 @@ def verify_citation(citation: str, max_results: int = 5) -> Dict[str, Any]:
     title_guess = extract_title_guess(citation)
     max_results = max(1, min(int(max_results), 10))
 
+    def step(source: str, status: str) -> None:
+        if on_step is not None:
+            on_step(source, status)
+
     match: Optional[Dict[str, Any]] = None
     source: Optional[str] = None
     exact = False
@@ -439,33 +455,50 @@ def verify_citation(citation: str, max_results: int = 5) -> Dict[str, Any]:
     # 1. DOI direct lookup — inherently exact.
     if doi:
         for fetch, src in ((_openalex_by_doi, "openalex"), (_crossref_by_doi, "crossref")):
+            step(src, "checking")
             cand = fetch(doi)
             if cand and cand.get("title"):
                 cand["match_score"] = 1.0
                 match, source, exact = cand, src, True
+                step(src, "hit")
                 break
+            step(src, "miss")
 
     # 1b. arXiv id direct lookup — exact identifier for preprints.
     if match is None and arxiv_id:
+        step("arxiv", "checking")
         cand = _arxiv_by_id(arxiv_id)
         if cand:
             cand["match_score"] = 1.0
             match, source, exact = cand, "arxiv", True
+            step("arxiv", "hit")
+        else:
+            step("arxiv", "miss")
 
     # 2. Title search across sources (authoritative first, then broad coverage).
     if match is None:
-        for searcher in (_openalex_search, _crossref_search, _arxiv_search, _semantic_scholar_search):
+        for name, searcher in (
+            ("openalex", _openalex_search),
+            ("crossref", _crossref_search),
+            ("arxiv", _arxiv_search),
+            ("semantic_scholar", _semantic_scholar_search),
+        ):
+            step(name, "checking")
             res = searcher(title_guess, max_results)
             if res.get("ok"):
                 m = _best_match(res["candidates"], title_guess)
                 if m:
                     match, source = m, m.get("source")
+                    step(name, "hit")
                     break
+            step(name, "miss")
 
     # 3. Web fallback — nothing in any scholarly index.
     if match is None:
+        step("web_fallback", "checking")
         fallback = web_search(title_guess, max_results=max_results, academic_only=True)
         found = fallback.get("ok") and any((r.get("score") or 0) >= 0.5 for r in fallback.get("results", []))
+        step("web_fallback", "hit" if found else "miss")
         return {
             "ok": True, "citation": citation,
             "verdict": "unverified" if found else "not_found",

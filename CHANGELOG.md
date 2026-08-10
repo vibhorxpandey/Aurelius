@@ -3,6 +3,19 @@
 All notable changes to `aurelius-mcp` are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.7.0]
+
+### Added
+- **`verify_citation(..., on_step=...)`** — an optional callback invoked
+  `on_step(source, status)` immediately before and after each index is queried
+  (`"checking"`, then `"hit"` or `"miss"`), in the cascade's real order: DOI lookup
+  (OpenAlex, Crossref) or arXiv-id lookup, then title search (OpenAlex, Crossref, arXiv,
+  Semantic Scholar), then the web fallback. A step that never runs — because an earlier
+  one already matched — is simply never reported, rather than synthesized as "skipped".
+  Backward compatible; existing callers are unaffected. Built for a downstream editor
+  integration that wanted to show live per-source verification progress instead of a
+  single opaque wait.
+
 ## [0.6.1]
 
 Housekeeping patch — no runtime behavior changes.
@@ -201,6 +214,7 @@ web-search evidence, draft/report saving, and an optional autonomous (BYO-key) m
 > Note: 0.1.1 was an internal version bump (repository URLs, author metadata) that was
 > superseded by 0.1.2 before publication and never released to PyPI.
 
+[0.7.0]: https://pypi.org/project/aurelius-mcp/0.7.0/
 [0.6.1]: https://pypi.org/project/aurelius-mcp/0.6.1/
 [0.6.0]: https://pypi.org/project/aurelius-mcp/0.6.0/
 [0.5.0]: https://pypi.org/project/aurelius-mcp/0.5.0/
